@@ -40,7 +40,9 @@
 
 {% if run_id %}
 <div class="report-actions">
-  <a class="linkbutton" href="/performance/runs/{{ run_id }}/export.csv"
+  {# `download` is redundant in a browser, which already saves an attachment,
+     but the macOS app's WebKit view would otherwise show the CSV as a page. #}
+  <a class="linkbutton" href="/performance/runs/{{ run_id }}/export.csv" download
      title="Download the whole report as a CSV, which Excel and Numbers open directly">
     Export CSV
   </a>

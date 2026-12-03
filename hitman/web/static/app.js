@@ -291,9 +291,18 @@ async function copyAsCurl() {
   const body = new FormData(document.getElementById('request-form'));
   const reply = await fetch('/export-curl', { method: 'POST', body });
   const command = await reply.text();
-  // navigator.clipboard needs a secure context; http://localhost qualifies.
-  await navigator.clipboard.writeText(command);
+  await writeClipboard(command);
   toast('curl command copied');
+}
+
+// In a browser, navigator.clipboard needs a secure context; http://localhost
+// qualifies. The macOS app shows this page in a WebKit view, which allows a
+// clipboard write only during the click itself — not after the round trip
+// above — so there the app's own clipboard is used instead.
+function writeClipboard(text) {
+  const app = window.pywebview && window.pywebview.api;
+  if (app && app.copy_text) return app.copy_text(text);
+  return navigator.clipboard.writeText(text);
 }
 
 async function importCurl() {

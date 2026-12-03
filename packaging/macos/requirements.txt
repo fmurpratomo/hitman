@@ -1,0 +1,4 @@
+# What building Hitman.app needs on top of ../../requirements.txt.
+# Not project dependencies: the terminal command never imports either.
+pywebview>=6.0,<7
+pyinstaller>=6.10,<7

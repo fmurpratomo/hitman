@@ -81,6 +81,56 @@ uv run hitman
 Opens <http://127.0.0.1:8765>. Use `--port` for a different port, `--db` for a
 different database file, and `--no-browser` to stay in the terminal.
 
+### As a macOS app
+
+Hitman also builds into an ordinary Mac app: its own window and Dock icon, and
+nothing left running once the window is closed. From the project root:
+
+```bash
+packaging/macos/build_dmg.sh
+```
+
+That produces `dist/Hitman-<version>-<arch>.dmg`. Open it and drag Hitman into
+Applications. Everything the build needs — pywebview, PyInstaller and a Python
+to bundle (3.12 by default) — goes into `build/macos-venv`, never into `.venv`.
+It uses uv when it is installed and `python3` otherwise.
+
+How the app differs from the terminal command:
+
+- **Its data is its own**, in `~/Library/Application Support/Hitman/hitman.db`
+  rather than the project's `data/hitman.db`, because an app opened from Finder
+  has no project directory to work in. To bring your saved requests, history,
+  environments and scenarios across, quit the app and run:
+
+  ```bash
+  packaging/macos/copy_db_to_app.sh            # from data/hitman.db
+  packaging/macos/copy_db_to_app.sh other.db   # or from another file
+  ```
+
+  It copies with SQLite's backup command, so a `hitman` still running in a
+  terminal can stay up. Anything the app had stored is replaced — after asking,
+  unless you pass `-y` — but kept beside it as `hitman.db.bak-<time>`. It is a
+  one-off copy: the two databases do not stay in step afterwards.
+- **It picks its own port**: 18765, or any free one when that is taken, so it
+  runs alongside a `hitman` started in a terminal.
+- **Links that open a new tab** — Export PDF and Open report — open in your
+  default browser, which prints to PDF as before. Export CSV asks where to save.
+- **Problems are logged** to `~/Library/Logs/Hitman/app.log`, since there is
+  no terminal to print them to.
+
+The app is signed ad hoc, not with an Apple Developer ID. A copy built on your
+own Mac opens normally; a copy that was downloaded or sent to another Mac is
+refused the first time. Right-click Hitman in Applications and choose **Open**,
+or clear the quarantine flag:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Hitman.app
+```
+
+Set `HITMAN_CODESIGN_IDENTITY` to a Developer ID to sign with it instead;
+notarizing is not scripted. The app runs on the architecture it was built on,
+Apple silicon or Intel.
+
 ## What it does
 
 - **Request builder** — method, URL, query params, headers, and a body
@@ -121,14 +171,17 @@ different database file, and `--no-browser` to stay in the terminal.
   a single-user local tool. There is no `--host` flag: serving it on a network
   interface would let anyone reach your internal services and run curl with
   arguments they choose.
-- **Saved headers are stored in plain text** in `data/hitman.db`, the same
+- **Saved headers are stored in plain text** in `data/hitman.db` (for the
+  macOS app, `~/Library/Application Support/Hitman/hitman.db`), the same
   trade-off as a `.env` file. `data/` is gitignored. Delete the file to wipe
   everything.
 - Pasted curl commands are tokenized with `shlex`, never executed through a
   shell. The curl engine passes an argv list with `shell=False`.
 - Response bodies are rendered as escaped text inside `<pre>`, so an API that
   returns `<script>` cannot execute anything in the app.
-- No third-party JavaScript. The front end is one 160-line `app.js`.
+- No third-party JavaScript. The front end is one 160-line `app.js`. The macOS
+  app is the exception: pywebview adds its own script to connect the page to
+  the window, and the app gives it one function, copying text to the clipboard.
 
 ## Saved requests
 

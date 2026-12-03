@@ -258,6 +258,14 @@ def test_a_stored_run_offers_its_exports(client, app):
     assert f"/performance/runs/{run_id}/report?print=1" in reply.text
 
 
+def test_the_csv_link_asks_for_a_download(client, app):
+    """WebKit can display text/csv, so in the macOS app a plain link would
+    replace the whole app with the CSV — with no back button to return."""
+    run_id = run_with(app, make_result())
+    reply = client.get(f"/performance/runs/{run_id}")
+    assert f'href="/performance/runs/{run_id}/export.csv" download' in reply.text
+
+
 def test_a_run_still_in_flight_offers_no_exports(client, app):
     """Half a test is not a report worth sending anyone."""
     app.state.store.save_request("Ping", Request(url="http://x.test/"))

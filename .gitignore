@@ -16,3 +16,7 @@ data/
 
 # macOS
 .DS_Store
+
+# macOS app build (packaging/macos/build_dmg.sh)
+build/
+dist/
