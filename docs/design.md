@@ -77,6 +77,13 @@ tweak.
   ends the loop. One run at a time, so the live registry in `app.state` is a
   dict touched only on the event loop.
 
+- Postman collection import — `core/postman_import.py`, a converter with no
+  knowledge of the store, plus `Store.import_collection`, which writes the
+  requests and the environment in one transaction. Postman's auth helpers are
+  flattened into the header or param they produce, so `Request` gained no
+  fields. Scripts in the file are never executed, for the same reason
+  assertions are data. Everything lost is reported, grouped by kind.
+
 ### In scope (v1)
 
 - Request builder: method, URL, query parameters, headers, body.
@@ -386,6 +393,8 @@ page, except `/export-curl` which is `text/plain`.
 | POST | `/send` | response pane + out-of-band sidebar refresh |
 | POST | `/import-curl` | prefilled builder fragment (+ warnings) |
 | POST | `/export-curl` | curl command as `text/plain` |
+| GET | `/collections/import` | the Postman import dialog |
+| POST | `/collections/import` | import report + out-of-band sidebar and environment refresh |
 | GET | `/requests` | sidebar saved-requests fragment |
 | POST | `/requests` | save current request under a name |
 | GET | `/requests/{id}` | builder fragment loaded from a saved request |
@@ -512,7 +521,7 @@ there is deliberately no `--host` flag.
 Enabled by, but not part of, this design:
 
 - Auth helper forms — pure UI sugar over the existing headers list.
-- Postman collection import/export — a converter module in `core`.
+- Postman collection export — the reverse of `core/postman_import.py`.
 - A `hitman send` CLI reusing `core` with no changes.
 
 ## 15. Corrections made during implementation

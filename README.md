@@ -90,11 +90,19 @@ different database file, and `--no-browser` to stay in the terminal.
   but not in the app. A parity test suite asserts both send identical bytes.
 - **Import curl** — paste anything from Chrome's "Copy as cURL" and it becomes
   an editable request.
+- **Import a Postman collection** — pick the exported `.json` and its requests,
+  folders and variables become saved requests and an environment.
 - **Copy as curl** — the reverse, so you can paste into a terminal or a ticket.
+- **Performance reports you can send on** — a finished load test exports as a
+  CSV for a spreadsheet, or as a printable page you save as a PDF, built
+  around JMeter's aggregate table.
 - **History and saved requests** — every send is recorded, including failures,
   and can be replayed with one click. History lists a send under the name of
   the request you saved rather than its URL, with the URL still on the row as
   a tooltip.
+- **The last good response, kept** — each saved request remembers the last 2xx
+  it returned, body and all, so you can read that body again without sending
+  the request a second time.
 
   The list is grouped into collapsible days — **Today**, **Yesterday**, then
   the date — using your machine's timezone, not the UTC the timestamps are
@@ -134,6 +142,34 @@ Loading a saved request fills the builder and offers **Update** (rename, move
 folder, or overwrite with the current request) alongside **Save as new**. The
 duplicate button copies a request into the same folder as `… (copy)`.
 
+### The last successful response
+
+Each saved request keeps the last response it returned with a 2xx status —
+headers and body included — and the **Saved** list shows that status beside
+the request's name. Open the request and the response pane shows that body
+again; click the status on its own and only the pane changes, so you can read
+one request's last response without giving up the request you are editing. A
+kept body always says so above it, with how long ago it arrived, and it is
+never mistaken for something the server just sent.
+
+A request that has never returned a 2xx has no status beside it, and opening
+it says as much rather than leaving the previous request's body on screen.
+
+The rules are narrow on purpose:
+
+- **2xx only.** A 404 that came after it does not replace it, and neither does
+  a connection that never landed. The question being answered is "what did
+  this endpoint give me when it worked", which a failure cannot answer.
+- **One per saved request**, replaced each time it succeeds. The cost is
+  bounded by how many requests you have saved, not by how often you send them.
+- **Kept apart from history**, not a pointer into it. History holds the last
+  500 sends and can be cleared outright; a copy that an afternoon of traffic
+  could evict would not be worth having. Clearing history leaves these alone.
+  Deleting the saved request does take its response with it.
+- Only a send made **from a loaded saved request** is kept, the same link that
+  lets history show the request's name. A body up to 256 KB is stored, and a
+  longer one is marked as truncated.
+
 ### Drafts and the checkpoint
 
 A saved request has two states, so that editing one is never a commitment:
@@ -163,6 +199,39 @@ Two details that follow from this split:
   unsaved.
 - **Scenarios run the checkpoint**, never the draft, so a run means the same
   thing whether or not you happen to have a builder open on one of its steps.
+
+## Importing a Postman collection
+
+In Postman, **Export** the collection as Collection v2.1 (v2.0 works too). In
+Hitman, open the **Saved** tab, press **+ Import collection** and choose the
+`.json` file.
+
+- **Folders** are one flat level here, so a nested folder is spelled out as a
+  path: `Shop API / Users / Admin`. Importing the same collection again files
+  the second copy under `Shop API (2)` and leaves the first alone.
+- **Collection variables** become an environment named after the collection. It
+  is made active only if no environment was, so an import never repoints the
+  requests you already have.
+- **Auth** set on a request, folder or collection is written out as the header
+  or query param it stands for: Bearer, Basic, API key, and an OAuth 2.0 token
+  if the file holds one. The token is then stored in plain text like any other
+  header.
+- **Path variables** are filled in: `/users/:id` becomes `/users/7`, or
+  `/users/{{id}}` when the collection gives no value.
+
+Some things have no equivalent, and the import lists the requests affected:
+
+- Scripts are never run or stored. Use checks in the **Tests** tab instead.
+- File uploads are left out, and `form-data` becomes a URL-encoded form.
+- Params, headers and fields that were switched off are left out, since saving
+  a request drops those.
+- Dynamic variables such as `{{$guid}}` are sent as written, and a variable
+  whose value refers to another variable is not followed.
+- Basic auth built from variables, and other auth types such as AWS signatures,
+  need their header added by hand.
+
+Saved example responses and descriptions are skipped without a mention.
+Postman *environment* files are a different format and are not imported.
 
 ## Environments
 
@@ -285,9 +354,46 @@ What to know when reading the numbers:
 
 Only load-test servers you run or have permission to test.
 
+### Exporting a report
+
+A finished run offers three things, right under its status line and again
+whenever you reopen it from **Recent runs**:
+
+- **Export CSV** downloads the whole report as one file that Excel, Numbers
+  and Sheets open directly. It is written with a byte-order mark, so a URL or
+  an error message with an accent in it arrives intact rather than mangled.
+- **Export PDF** opens the printable report in a new tab and goes straight to
+  the print dialog, where you choose *Save as PDF*. There is no PDF engine in
+  Hitman: the browser already has one, and the page is written to print well
+  on A4 — white, column headings repeated on every page, and no table split
+  down the middle of a row.
+- **Open report** is the same page without the dialog, for reading or sending
+  on. It carries its own styling inline, so saving the HTML keeps it.
+
+Both exports are built around the **aggregate report**, which is JMeter's
+table column for column: a row per request label and then a TOTAL row, with
+samples, average, median, 90/95/99% lines, min, max, error %, throughput,
+received KB/sec and average bytes. Two details worth knowing when comparing it
+against JMeter's own:
+
+- **Throughput is samples over the whole run**, not over the span one label
+  happened to be busy, which is what makes the label rows add up to TOTAL.
+- **The TOTAL row's percentiles are measured over every sample**, never
+  averaged from the rows above — averaging percentiles gives a number that no
+  request experienced.
+
+The CSV holds the run's details, the aggregate table, the response codes, the
+errors and the per-second throughput, as sections one after another. Numbers
+are written as numbers — no units, no thousands separators, no percent signs —
+so sorting and charting in the spreadsheet work; the units are in the column
+headings.
+
+Runs recorded before this existed have no response sizes stored, so their byte
+columns are blank rather than zero.
+
 ## Not supported yet
 
-Auth helper forms, Postman collection import/export, multipart file upload,
+Auth helper forms, Postman collection export, multipart file upload,
 running a scenario from the command line.
 
 ## Development

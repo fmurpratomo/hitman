@@ -1,0 +1,23 @@
+<h2>Collection imported</h2>
+<p>
+  Saved {{ imported }} request{{ "" if imported == 1 else "s" }} under <b>{{ folder }}</b>.
+  {% if variables %}
+  Its {{ variables }} variable{{ " is" if variables == 1 else "s are" }} in the environment
+  <b>{{ folder }}</b>,
+  {% if activated %}which is now active.
+  {% else %}which is not active because you are using <b>{{ active_env.name }}</b>. Pick it
+  under Env before you send these requests.
+  {% endif %}
+  {% endif %}
+</p>
+{% if notes %}
+<p class="muted small">Some of it could not be carried over:</p>
+<ul class="warnings">
+  {% for note in notes %}<li>{{ note }}</li>{% endfor %}
+</ul>
+{% endif %}
+<menu>
+  <button type="button" class="primary" data-close-dialog="#collection-dialog">Done</button>
+</menu>
+<div data-oob="#sidebar">{% include "fragments/sidebar.html" %}</div>
+<div data-oob="#envbar">{% include "fragments/envbar.html" %}</div>

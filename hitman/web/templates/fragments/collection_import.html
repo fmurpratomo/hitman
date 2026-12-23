@@ -1,0 +1,16 @@
+<h2>Import a Postman collection</h2>
+<form id="collection-form">
+  <p class="muted small">
+    Choose the <code>.json</code> file Postman gives you from <b>Export</b>, in
+    Collection v2.1 or v2.0 format. Its requests go into <b>Saved</b>, in folders
+    named after the collection.
+  </p>
+  <input type="file" name="file" accept=".json,application/json"
+         aria-label="Postman collection file">
+</form>
+{% if error is defined %}<p class="form-error" role="alert">{{ error }}</p>{% endif %}
+<menu>
+  <button type="button" data-close-dialog="#collection-dialog">Cancel</button>
+  <button type="button" class="primary" data-action="post" data-url="/collections/import"
+          data-form="#collection-form" data-target="#collection-import">Import</button>
+</menu>

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import uuid
+from datetime import datetime
 
 from fastapi import APIRouter, HTTPException
 from fastapi import Request as HttpRequest
@@ -26,6 +27,7 @@ from hitman.core.loadtest import (
     scenario_iteration,
 )
 from hitman.core.models import KeyValue, Request, Response
+from hitman.core.postman_import import PostmanParseError, parse_collection
 from hitman.core.scenarios import (
     CAPTURE_SOURCES,
     Capture,
@@ -37,6 +39,7 @@ from hitman.core.variables import substitute
 from hitman.web.bodyview import pretty_lines
 from hitman.web.dates import group_by_day
 from hitman.web.forms import load_test_from_form, request_from_form, scenario_from_form
+from hitman.web.report import aggregate, filename, report_csv, status_rows, summary_pairs
 
 log = logging.getLogger(__name__)
 router = APIRouter()
@@ -46,9 +49,13 @@ def render(http_request: HttpRequest, template: str, context: dict) -> HTMLRespo
     store = http_request.app.state.store
     history = store.list_history(50)
     live = _live_run(http_request)
+    saved_groups = store.grouped_requests()
     full = {
         "curl_available": http_request.app.state.curl_available,
-        "saved_groups": store.grouped_requests(),
+        "saved_groups": saved_groups,
+        # Whether any saved request has a response kept against it, so the
+        # sidebar can explain the status badges only once there are some.
+        "any_kept": any(item.last_success for _, items in saved_groups for item in items),
         "folders": store.list_folders(),
         "history": history,
         "history_days": group_by_day(history),
@@ -186,6 +193,52 @@ async def import_curl(http_request: HttpRequest):
     )
 
 
+@router.get("/collections/import", response_class=HTMLResponse)
+def import_collection_form(http_request: HttpRequest):
+    return render(http_request, "fragments/collection_import.html", {})
+
+
+@router.post("/collections/import", response_class=HTMLResponse)
+async def import_collection(http_request: HttpRequest):
+    """Save every request in a Postman collection, and its variables with them."""
+    form = await http_request.form()
+    upload = form.get("file")
+    # A form sent with no file chosen still carries the field, empty.
+    data = await upload.read() if hasattr(upload, "read") else b""
+
+    try:
+        if not data:
+            raise PostmanParseError("Choose a collection file first.")
+        # A collection with saved examples runs to megabytes; parse and store
+        # it off the event loop.
+        collection = await run_in_threadpool(parse_collection, data)
+    except PostmanParseError as exc:
+        # A 200, unlike a bad curl paste: a toast sits behind an open dialog
+        # and is gone in seconds, and the only thing the swap costs is the
+        # choice of a file that did not work.
+        return render(http_request, "fragments/collection_import.html", {"error": str(exc)})
+
+    store = http_request.app.state.store
+    folder, env_id = await run_in_threadpool(store.import_collection, collection)
+    # Only when nothing else is active: importing must not repoint the
+    # requests you already have at another server.
+    activated = env_id is not None and store.active_environment() is None
+    if activated:
+        store.set_active_environment(env_id)
+
+    return render(
+        http_request,
+        "fragments/collection_imported.html",
+        {
+            "folder": folder,
+            "imported": len(collection.requests),
+            "variables": len(collection.variables),
+            "activated": activated,
+            "notes": collection.warnings,
+        },
+    )
+
+
 @router.post("/export-curl", response_class=PlainTextResponse)
 async def export_curl(http_request: HttpRequest):
     form = await http_request.form()
@@ -213,14 +266,49 @@ def new_request(http_request: HttpRequest):
 
 @router.get("/requests/{request_id}", response_class=HTMLResponse)
 def load_request(request_id: int, http_request: HttpRequest):
-    saved = http_request.app.state.store.get_request(request_id)
+    store = http_request.app.state.store
+    saved = store.get_request(request_id)
     if saved is None:
         raise HTTPException(status_code=404, detail="Saved request not found")
     # editing, not request: loading gives back what you were doing.
     return render(
         http_request,
         "fragments/builder_with_sidebar.html",
-        {"req": saved.editing, "warnings": [], "current": saved},
+        {
+            "req": saved.editing,
+            "warnings": [],
+            "current": saved,
+            # Opening a saved request re-points the response pane at it: the
+            # body it last returned, or a note that it has never returned one.
+            # Either way the pane stops showing some other request's response.
+            "show_kept": True,
+            "last_success": store.last_success(request_id),
+        },
+    )
+
+
+@router.get("/requests/{request_id}/last-success", response_class=HTMLResponse)
+def load_last_success(request_id: int, http_request: HttpRequest):
+    """The response pane alone, showing the kept response.
+
+    Deliberately does not touch the builder: this is for reading a body you
+    already have, and it must not throw away the request you are in the middle
+    of editing to do it.
+    """
+    kept = http_request.app.state.store.last_success(request_id)
+    if kept is None:
+        raise HTTPException(status_code=404, detail="No successful response kept")
+    return render(
+        http_request,
+        "fragments/response.html",
+        {
+            "response": kept.response,
+            "pretty": pretty_lines(kept.response.body),
+            # Dates the body and names the request that produced it, so a
+            # response read back from storage is never taken for a fresh one.
+            "stored_at": kept.created_at,
+            "stored_request": kept.request,
+        },
     )
 
 
@@ -610,10 +698,16 @@ def _start_load(http_request: HttpRequest, test: LoadTest, load_test_id: int | N
         iteration = request_iteration(saved.name, outcome.request)
         target = f"{saved.request.method} · {saved.name}"
 
+    # Made before the callback that fills it in: the exports are offered by
+    # run id, and the final frame of a live run should already carry one so
+    # that finishing a test and exporting it is not two separate journeys.
+    token = uuid.uuid4().hex[:12]
+    stored_ids = http_request.app.state.load_run_ids
+
     def record(run: LoadRun) -> None:
         # Runs on the load test's own thread, after the last user has stopped.
         try:
-            store.add_load_run(load_test_id, run.snapshot())
+            stored_ids[token] = store.add_load_run(load_test_id, run.snapshot())
         except Exception as exc:  # noqa: BLE001 - the numbers on screen are what matter
             log.warning("Could not write performance run: %s", exc)
             run.notes.append(f"Run not saved: {exc}")
@@ -628,9 +722,9 @@ def _start_load(http_request: HttpRequest, test: LoadTest, load_test_id: int | N
         on_finish=record,
     )
     # Finished runs have been stored; their live entries are no longer needed.
-    for token in [token for token, item in live.items() if item.done]:
-        del live[token]
-    token = uuid.uuid4().hex[:12]
+    for stale in [key for key, item in live.items() if item.done]:
+        del live[stale]
+        stored_ids.pop(stale, None)
     live[token] = run
     run.start()
     return render(
@@ -652,7 +746,52 @@ def load_load_run(run_id: int, http_request: HttpRequest):
     run = http_request.app.state.store.get_load_run(run_id)
     if run is None:
         raise HTTPException(status_code=404, detail="Run not found")
-    return render(http_request, "fragments/load_report.html", {"result": run.result})
+    return render(
+        http_request, "fragments/load_report.html", {"result": run.result, "run_id": run_id}
+    )
+
+
+@router.get("/performance/runs/{run_id}/export.csv")
+def export_load_run_csv(run_id: int, http_request: HttpRequest):
+    """The whole report as a CSV a spreadsheet opens.
+
+    utf-8-sig, not utf-8: without the byte-order mark Excel reads the file as
+    the system's legacy encoding and mangles every non-ASCII character in a
+    URL or an error message.
+    """
+    run = http_request.app.state.store.get_load_run(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    name = filename(run.result, "csv")
+    return BareResponse(
+        content=report_csv(run.result).encode("utf-8-sig"),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )
+
+
+@router.get("/performance/runs/{run_id}/report", response_class=HTMLResponse)
+def load_run_report(run_id: int, http_request: HttpRequest):
+    """The printable report, opened in its own tab and saved as a PDF from there.
+
+    A whole page rather than a fragment, so it is rendered directly: it wants
+    none of the sidebar, history and environment context render() assembles.
+    """
+    run = http_request.app.state.store.get_load_run(run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    generated = datetime.now().astimezone()
+    return http_request.app.state.templates.TemplateResponse(
+        http_request,
+        "report_print.html",
+        {
+            "result": run.result,
+            "rows": aggregate(run.result),
+            "summary": summary_pairs(run.result, generated),
+            "codes": status_rows(run.result),
+            "generated": generated.strftime("%Y-%m-%d %H:%M:%S %Z").strip(),
+        },
+    )
 
 
 @router.delete("/performance/runs", response_class=HTMLResponse)
@@ -669,11 +808,16 @@ async def live_load_report(token: str, http_request: HttpRequest):
         raise HTTPException(status_code=404, detail="That run is no longer live")
     if run.done:
         # The final frame brings the sidebar with it, so the stored run
-        # appears under Recent runs.
+        # appears under Recent runs, and the run id with it, so the exports
+        # are there without having to go and find the run again.
         return render(
             http_request,
             "fragments/load_report_with_sidebar.html",
-            {"result": run.snapshot(), "token": token},
+            {
+                "result": run.snapshot(),
+                "token": token,
+                "run_id": http_request.app.state.load_run_ids.get(token),
+            },
         )
     return render(
         http_request, "fragments/load_report.html", {"result": run.snapshot(), "token": token}
