@@ -90,6 +90,13 @@ dialog menu { display: flex; gap: 8px; justify-content: flex-end; padding: 0; }
 #env-dialog h2 { font-size: 15px; margin: 0 0 10px; }
 #env-dialog input[name="env_name"] { width: 100%; margin-bottom: 4px; }
 #env-dialog menu { margin-top: 12px; }
+#collection-dialog { width: min(560px, 92vw); }
+#collection-dialog h2 { font-size: 15px; margin: 0 0 10px; }
+#collection-dialog input[type="file"] { width: 100%; }
+#collection-dialog .warnings { margin-top: 10px; max-height: 40vh; overflow-y: auto; }
+#collection-dialog .warnings li { margin-bottom: 4px; overflow-wrap: anywhere; }
+#collection-dialog menu { margin: 12px 0 0; }
+.form-error { color: var(--err); margin: 10px 0 0; }
 code { background: var(--line); padding: 1px 5px; border-radius: 4px; }
 .save-row input { flex: 1; }
 .save-row #save-folder { max-width: 180px; }

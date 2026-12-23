@@ -11,7 +11,10 @@
   {% if current %}<input type="hidden" name="request_id" value="{{ current.id }}">{% endif %}
   <div class="urlbar">
     <select name="method" aria-label="HTTP method">
-      {% for verb in ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] %}
+      {% set verbs = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] %}
+      {# An imported request can use a verb outside the list. Without its own
+         option the browser would show GET, and the next save would store it. #}
+      {% for verb in (verbs if req.method in verbs else verbs + [req.method]) %}
       <option value="{{ verb }}" {% if req.method == verb %}selected{% endif %}>{{ verb }}</option>
       {% endfor %}
     </select>

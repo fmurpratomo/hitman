@@ -61,6 +61,10 @@
 {% endmacro %}
 
 <div data-panel="saved" class="panel list" hidden>
+  <button type="button" class="wide" data-action="get" data-url="/collections/import"
+          data-target="#collection-import"
+          data-open-dialog="#collection-dialog">+ Import collection</button>
+
   {% for folder, items in saved_groups %}
     {% if folder %}
     <details class="folder" open>
@@ -71,7 +75,8 @@
       {% for item in items %}{{ saved_row(item) }}{% endfor %}
     {% endif %}
   {% else %}
-  <p class="empty">No saved requests.</p>
+  <p class="empty">No saved requests. Save one from the builder, or import a
+    Postman collection.</p>
   {% endfor %}
   {% if any_kept %}
   <p class="hint">The status beside a request is the last successful response

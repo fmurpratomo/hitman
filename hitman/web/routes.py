@@ -27,6 +27,7 @@ from hitman.core.loadtest import (
     scenario_iteration,
 )
 from hitman.core.models import KeyValue, Request, Response
+from hitman.core.postman_import import PostmanParseError, parse_collection
 from hitman.core.scenarios import (
     CAPTURE_SOURCES,
     Capture,
@@ -189,6 +190,52 @@ async def import_curl(http_request: HttpRequest):
         http_request,
         "fragments/builder.html",
         {"req": parsed.request, "warnings": parsed.warnings},
+    )
+
+
+@router.get("/collections/import", response_class=HTMLResponse)
+def import_collection_form(http_request: HttpRequest):
+    return render(http_request, "fragments/collection_import.html", {})
+
+
+@router.post("/collections/import", response_class=HTMLResponse)
+async def import_collection(http_request: HttpRequest):
+    """Save every request in a Postman collection, and its variables with them."""
+    form = await http_request.form()
+    upload = form.get("file")
+    # A form sent with no file chosen still carries the field, empty.
+    data = await upload.read() if hasattr(upload, "read") else b""
+
+    try:
+        if not data:
+            raise PostmanParseError("Choose a collection file first.")
+        # A collection with saved examples runs to megabytes; parse and store
+        # it off the event loop.
+        collection = await run_in_threadpool(parse_collection, data)
+    except PostmanParseError as exc:
+        # A 200, unlike a bad curl paste: a toast sits behind an open dialog
+        # and is gone in seconds, and the only thing the swap costs is the
+        # choice of a file that did not work.
+        return render(http_request, "fragments/collection_import.html", {"error": str(exc)})
+
+    store = http_request.app.state.store
+    folder, env_id = await run_in_threadpool(store.import_collection, collection)
+    # Only when nothing else is active: importing must not repoint the
+    # requests you already have at another server.
+    activated = env_id is not None and store.active_environment() is None
+    if activated:
+        store.set_active_environment(env_id)
+
+    return render(
+        http_request,
+        "fragments/collection_imported.html",
+        {
+            "folder": folder,
+            "imported": len(collection.requests),
+            "variables": len(collection.variables),
+            "activated": activated,
+            "notes": collection.warnings,
+        },
     )
 
 

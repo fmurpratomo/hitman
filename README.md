@@ -90,6 +90,8 @@ different database file, and `--no-browser` to stay in the terminal.
   but not in the app. A parity test suite asserts both send identical bytes.
 - **Import curl** — paste anything from Chrome's "Copy as cURL" and it becomes
   an editable request.
+- **Import a Postman collection** — pick the exported `.json` and its requests,
+  folders and variables become saved requests and an environment.
 - **Copy as curl** — the reverse, so you can paste into a terminal or a ticket.
 - **Performance reports you can send on** — a finished load test exports as a
   CSV for a spreadsheet, or as a printable page you save as a PDF, built
@@ -197,6 +199,39 @@ Two details that follow from this split:
   unsaved.
 - **Scenarios run the checkpoint**, never the draft, so a run means the same
   thing whether or not you happen to have a builder open on one of its steps.
+
+## Importing a Postman collection
+
+In Postman, **Export** the collection as Collection v2.1 (v2.0 works too). In
+Hitman, open the **Saved** tab, press **+ Import collection** and choose the
+`.json` file.
+
+- **Folders** are one flat level here, so a nested folder is spelled out as a
+  path: `Shop API / Users / Admin`. Importing the same collection again files
+  the second copy under `Shop API (2)` and leaves the first alone.
+- **Collection variables** become an environment named after the collection. It
+  is made active only if no environment was, so an import never repoints the
+  requests you already have.
+- **Auth** set on a request, folder or collection is written out as the header
+  or query param it stands for: Bearer, Basic, API key, and an OAuth 2.0 token
+  if the file holds one. The token is then stored in plain text like any other
+  header.
+- **Path variables** are filled in: `/users/:id` becomes `/users/7`, or
+  `/users/{{id}}` when the collection gives no value.
+
+Some things have no equivalent, and the import lists the requests affected:
+
+- Scripts are never run or stored. Use checks in the **Tests** tab instead.
+- File uploads are left out, and `form-data` becomes a URL-encoded form.
+- Params, headers and fields that were switched off are left out, since saving
+  a request drops those.
+- Dynamic variables such as `{{$guid}}` are sent as written, and a variable
+  whose value refers to another variable is not followed.
+- Basic auth built from variables, and other auth types such as AWS signatures,
+  need their header added by hand.
+
+Saved example responses and descriptions are skipped without a mention.
+Postman *environment* files are a different format and are not imported.
 
 ## Environments
 
@@ -358,7 +393,7 @@ columns are blank rather than zero.
 
 ## Not supported yet
 
-Auth helper forms, Postman collection import/export, multipart file upload,
+Auth helper forms, Postman collection export, multipart file upload,
 running a scenario from the command line.
 
 ## Development

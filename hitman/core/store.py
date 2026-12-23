@@ -15,6 +15,7 @@ from pathlib import Path
 
 from hitman.core.loadtest import LoadResult, LoadTest
 from hitman.core.models import KeyValue, Request, Response, normalize
+from hitman.core.postman_import import FOLDER_SEPARATOR, ParsedCollection
 from hitman.core.scenarios import Scenario, ScenarioResult
 from hitman.core.variables import substitute
 
@@ -536,6 +537,55 @@ class Store:
                 "DELETE FROM last_success WHERE saved_request_id = ?", (request_id,)
             )
             self._conn.commit()
+
+    def import_collection(self, collection: ParsedCollection) -> tuple[str, int | None]:
+        """Save a parsed collection. Returns its folder and its environment, if any.
+
+        One transaction, so a failure halfway leaves nothing behind to clean
+        up by hand. Importing the same file twice files the second copy under
+        a new folder name: mixed into the first, the two could not be told
+        apart, and requests you had since edited would sit beside their
+        originals.
+        """
+        stamp = _now()
+        with self._lock, self._conn:
+            taken = {
+                row["name"]
+                for row in self._conn.execute(
+                    "SELECT folder AS name FROM saved_requests"
+                    " UNION SELECT name FROM environments"
+                )
+            }
+            label = collection.name
+            suffix = 2
+            while any(
+                name == label or name.startswith(label + FOLDER_SEPARATOR) for name in taken
+            ):
+                label = f"{collection.name} ({suffix})"
+                suffix += 1
+
+            self._conn.executemany(
+                "INSERT INTO saved_requests (name, folder, request_json, created_at, updated_at)"
+                " VALUES (?, ?, ?, ?, ?)",
+                [
+                    (
+                        item.name,
+                        FOLDER_SEPARATOR.join(part for part in (label, item.folder) if part),
+                        json.dumps(normalize(item.request).to_dict()),
+                        stamp,
+                        stamp,
+                    )
+                    for item in collection.requests
+                ],
+            )
+            if not collection.variables:
+                return label, None
+            cursor = self._conn.execute(
+                "INSERT INTO environments (name, variables_json, created_at, updated_at)"
+                " VALUES (?, ?, ?, ?)",
+                (label, _dump_vars(collection.variables), stamp, stamp),
+            )
+            return label, int(cursor.lastrowid)
 
     # --- environments ---------------------------------------------------
 
